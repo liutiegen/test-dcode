@@ -321,13 +321,13 @@ def _run_checks(task: dict, out_dir: Path) -> list[dict]:
                 ok = check["needle"].lower() in _final_answer(out_dir, agent).lower()
                 detail = "needle in final answers"
             elif check["kind"] == "exec_python":
-                code_path = ws / check["path"]
+                code_path = _locate(ws, check["path"])
                 if not code_path.exists():
                     detail = f"{code_path} missing"
                 else:
                     probe = subprocess.run(
                         [sys.executable, "-c", check["code"]],
-                        cwd=ws, capture_output=True, text=True, timeout=60,
+                        cwd=code_path.parent, capture_output=True, text=True, timeout=60,
                     )
                     ok = probe.returncode == 0
                     detail = (probe.stdout + probe.stderr)[-500:]
