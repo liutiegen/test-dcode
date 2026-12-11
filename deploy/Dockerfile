@@ -58,7 +58,7 @@ RUN cd /app/src \
        --index-url https://mirrors.aliyun.com/pypi/simple/ \
        --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple/ \
        /app/deepagents_peer_comm-0.1.0-py3-none-any.whl \
-    && /opt/venv312/bin/python -c "import deepagents_peer_comm.agents, langfuse; print('server imports ok')" \
+    && OPENAI_API_KEY=build-check /opt/venv312/bin/python -c "import deepagents_peer_comm.agents, langfuse; print('server imports ok')" \
     && /opt/venv314/bin/python -c "import deepagents_code, deepagents_peer_comm; print('main imports ok')" \
     && rm -rf /app/src
 
