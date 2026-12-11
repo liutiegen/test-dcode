@@ -21,26 +21,38 @@ die(){ printf '\033[31mFAIL: %s\033[0m\n' "$*" >&2; bash "$NOTIFY" "[dcode/stage
 CLUSTER_ID=$(load CLUSTER_ID); POOL_BUILD=$(load POOL_BUILD); TAG=$(load IMAGE_TAG)
 [[ -n "$CLUSTER_ID" && -n "$POOL_BUILD" && -n "$TAG" ]] || die "stage3a + stage2(kaniko) must run first"
 
-say "1. find build node ECS id"
-NODES=$(aliyun cs describe-cluster-nodes --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" --state all --region "$REGION" 2>&1)
-ECS_ID=$(echo "$NODES" | jq -r '.nodes[0].instance_id // empty')
+say "1. find build node ECS id (resume-aware)"
+ECS_ID=$(load BUILD_ECS)
+if [[ -z "$ECS_ID" ]]; then
+  NODES=$(aliyun cs describe-cluster-nodes --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" --state all --region "$REGION" 2>&1)
+  ECS_ID=$(echo "$NODES" | jq -r '.nodes[0].instance_id // empty')
+fi
 [[ -n "$ECS_ID" ]] || die "no node in build pool"
 save BUILD_ECS "$ECS_ID"; echo "  ecs $ECS_ID"
 
-say "2. remove node from pool, keep ECS"
-OUT=$(aliyun cs remove-node-pool-nodes --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" \
-  --release-node false --drain-node false --instance-ids "[\"$ECS_ID\"]" --concurrency true --region "$REGION" 2>&1)
-TASK=$(echo "$OUT" | jq -r '.task_id // empty')
-echo "  task ${TASK:-none}"
-if [[ -n "$TASK" ]]; then
-  bash "$ROOT/scripts/lib/WaitTask.sh" \
-    --repeat-command "aliyun cs describe-task-info --task-id $TASK --region $REGION" \
-    --condition '"state": *"fail"|"state": *"success"' --poll-interval 15 --max-time 1200 \
-    > "$ART/remove_node_task.json" 2>&1 || die "remove-node task failed"
-  grep -q '"state": *"success"' "$ART/remove_node_task.json" || die "remove-node not success"
+say "2. remove node from pool, keep ECS (skip if already removed)"
+IN_POOL=$(aliyun cs describe-cluster-nodes --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" --state all --region "$REGION" 2>/dev/null \
+          | jq -r --arg e "$ECS_ID" '[.nodes[]?|select(.instance_id==$e)]|length')
+if [[ "$IN_POOL" != "0" ]]; then
+  OUT=$(aliyun cs remove-node-pool-nodes --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" \
+    --release-node false --drain-node false --instance-ids "[\"$ECS_ID\"]" --concurrency true --region "$REGION" 2>&1)
+  TASK=$(echo "$OUT" | jq -r '.task_id // empty')
+  echo "  task ${TASK:-none}"
+  if [[ -n "$TASK" ]]; then
+    bash "$ROOT/scripts/lib/WaitTask.sh" \
+      --repeat-command "aliyun cs describe-task-info --task-id $TASK --region $REGION" \
+      --condition '"state": *"fail"|"state": *"success"' --poll-interval 15 --max-time 1200 \
+      > "$ART/remove_node_task.json" 2>&1 || die "remove-node task failed"
+    grep -q '"state": *"success"' "$ART/remove_node_task.json" || die "remove-node not success"
+  fi
+else
+  echo "  already removed"
 fi
 
 say "3. crictl pull image into the data disk (containerd root is on it)"
+if grep -q PULL_AND_QUIESCE_OK "$ART/crictl_pull_result.json" 2>/dev/null && [[ -n "$(load SNAPSHOT_ID)" ]]; then
+  echo "  already pulled + quiesced (resume)"
+else
 CMD='set -e
 df -h /var/lib/containerd | tail -1
 crictl pull --creds "'"$ACR_USER:$ACR_PASS"'" '"$REG_VPC/$TARGET_REPO:$TAG"'
@@ -67,18 +79,23 @@ done
 echo "$RES" > "$ART/crictl_pull_result.json"
 echo "$RES" | jq -r '.Invocation.InvocationResults.InvocationResult[0].Output // ""' | tail -6
 [[ "$ST" == "Success" ]] || die "crictl pull status=$ST"
+fi
 
 say "4. data disk -> snapshot"
 DISK_ID=$(aliyun ecs describe-disks --biz-region-id "$REGION" --instance-id "$ECS_ID" --region "$REGION" 2>/dev/null \
           | jq -r '.Disks.Disk[]?|select(.Type=="data")|.DiskId' | head -1)
 [[ -n "$DISK_ID" ]] || die "no data disk on $ECS_ID"
-SNAP=$(aliyun ecs create-snapshot --disk-id "$DISK_ID" --snapshot-name "dcode-image-$TAG" \
-       --description "dcode target image $TAG" --region "$REGION" 2>&1 | jq -r '.SnapshotId // empty')
-[[ -n "$SNAP" ]] || die "create-snapshot failed"
-save SNAPSHOT_ID "$SNAP"; echo "  snapshot $SNAP"
+SNAP=$(load SNAPSHOT_ID)
+if [[ -z "$SNAP" ]]; then
+  SNAP=$(aliyun ecs create-snapshot --disk-id "$DISK_ID" --snapshot-name "dcode-image-$TAG" \
+         --description "dcode target image $TAG" --instant-access true --region "$REGION" 2>&1 | jq -r '.SnapshotId // empty')
+  [[ -n "$SNAP" ]] || die "create-snapshot failed"
+  save SNAPSHOT_ID "$SNAP"
+fi
+echo "  snapshot $SNAP"
 bash "$ROOT/scripts/lib/WaitTask.sh" \
   --repeat-command "aliyun ecs describe-snapshots --biz-region-id $REGION --snapshot-ids '[\"$SNAP\"]' --region $REGION" \
-  --condition '"Status": *"accomplished"|"Status": *"failed"' --poll-interval 30 --max-time 3000 \
+  --condition '"Status": *"accomplished"|"Status": *"failed"' --poll-interval 60 --max-time 7200 \
   > "$ART/snapshot_wait.json" 2>&1 || die "snapshot wait failed"
 grep -q '"Status": *"accomplished"' "$ART/snapshot_wait.json" || die "snapshot not accomplished"
 
