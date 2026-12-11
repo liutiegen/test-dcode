@@ -22,6 +22,8 @@ if [[ -n "$KC" && -s "$KC" ]]; then
   K -n dcode delete pod dcode-main --ignore-not-found --wait=false >/dev/null 2>&1
   K -n dcode delete jobs --all >/dev/null 2>&1
   K -n dcode delete deploy dcode-subagents --ignore-not-found >/dev/null 2>&1
+  K -n dcode delete pvc pvc-dcode-output --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  for P in $(K get pv -o name 2>/dev/null | grep dcode); do K delete "$P" --wait=false >/dev/null 2>&1 || true; done
   # langfuse compose on the run node (if still reachable) — best effort; the
   # ECS deletion below removes it regardless.
   RUN_ECS=$(load RUN_ECS)
@@ -101,14 +103,21 @@ if [[ -n "$SNAP" ]]; then
 fi
 
 say "7. restore ACR subscription rules to their original config"
-# Original (pre-project) state: crasr-4xjcniskabgkpsy7 = nvcr.io mirror rule
-# (was used for cuda base before this project too), crasr-38x338pagxitp3jb =
-# docker.m.daocloud.io vllm/vllm-openai -> test:v0.34.0.
-aliyun cr update-artifact-subscription-rule --instance-id cri-49hkfmbw85y3jjt4 \
-  --rule-id crasr-38x338pagxitp3jb --region "$REGION" \
-  --source '{"SourceNamespace":"vllm","SourceRepoName":"vllm-openai","SourceType":"CUSTOM","SourceDomain":"docker.m.daocloud.io","SourceTag":"v0.34.0"}' \
-  --target '{"Namespace":"test-llm-compressor","RepoName":"test","Tag":"v0.34.0"}' >/dev/null 2>&1 \
-  && echo "  restored crasr-38x338pagxitp3jb (vllm)" || warn "rule restore failed — check console"
+# Pre-project state (captured at stage0, conversation record):
+#   crasr-38x338pagxitp3jb: docker.m.daocloud.io/vllm/vllm-openai -> test-llm-compressor/test:v0.34.0
+#   crasr-4xjcniskabgkpsy7: nvcr.io/nvidia/cuda -> test-llm-compressor/test:12.8.1-cudnn-runtime-ubuntu24.04
+aliyun cr update-artifact-subscription-rule --rule-id crasr-38x338pagxitp3jb \
+  --source-namespace-name vllm --source-repo-name vllm-openai \
+  --instance-id cri-49hkfmbw85y3jjt4 --namespace-name test-llm-compressor --repo-name test \
+  --tag-regexp '^v0\.34\.0$' --tag-count 1 --override true --platform linux/amd64 \
+  --region "$REGION" >/dev/null 2>&1 \
+  && echo "  restored crasr-38x338pagxitp3jb (vllm/vllm-openai -> test:v0.34.0)" || warn "rule 38x restore failed — check console"
+aliyun cr update-artifact-subscription-rule --rule-id crasr-4xjcniskabgkpsy7 \
+  --source-namespace-name nvidia --source-repo-name cuda \
+  --instance-id cri-49hkfmbw85y3jjt4 --namespace-name test-llm-compressor --repo-name test \
+  --tag-regexp '^12\.8\.1-cudnn-runtime-ubuntu24\.04$' --tag-count 1 --override true --platform linux/amd64 \
+  --region "$REGION" >/dev/null 2>&1 \
+  && echo "  restored crasr-4xjcniskabgkpsy7 (nvcr.io cuda -> test)" || warn "rule 4xj restore failed — check console"
 
 say "8. verify nothing of ours is left billing"
 LEFT_ECS=$(aliyun ecs describe-instances --biz-region-id "$REGION" --region "$REGION" --instance-name "dcode*" --page-size 50 2>/dev/null | jq '.TotalCount // 0')
