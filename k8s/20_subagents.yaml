@@ -1,5 +1,5 @@
 # Subagent server: coder + researcher graphs (langgraph dev, in-mem runtime).
-# Image tag is substituted by scripts/stage3b_run.sh (__IMAGE_TAG__).
+# Image tag is substituted by scripts/stage3b_run.sh (dcode-12112138).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,7 +17,7 @@ spec:
       nodeSelector: {dcode-role: run}
       containers:
         - name: subagents
-          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-dcode:__IMAGE_TAG__
+          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-dcode:dcode-12112138
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 2024}]
           envFrom: [{secretRef: {name: dcode-env}}]
