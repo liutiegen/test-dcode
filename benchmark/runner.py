@@ -51,9 +51,26 @@ from deepagents_peer_comm._protocol import (  # noqa: E402
     extract_block,
 )
 
-VENV_BIN = ROOT / ".venv" / "bin"
-DCODE = Path("/root/.venv/bin/dcode")
-PORT = 2024
+def _find_bin(name: str) -> str:
+    """Local dev venv, container venvs, or PATH — first hit wins."""
+    candidates = [
+        ROOT / ".venv" / "bin" / name,
+        Path("/root/.venv/bin") / name,
+        Path("/opt/venv314/bin") / name,
+        Path("/opt/venv312/bin") / name,
+    ]
+    for c in candidates:
+        if c.exists():
+            return str(c)
+    found = shutil.which(name)
+    if not found:
+        raise RuntimeError(f"{name} not found (looked in {candidates} and PATH)")
+    return found
+
+
+DCODE = _find_bin("dcode")
+LANGGRAPH = _find_bin("langgraph")
+PORT = int(os.environ.get("BENCH_PORT", "2024"))
 
 
 def _load_env() -> dict[str, str]:
@@ -81,9 +98,39 @@ def _server_up(timeout: float = 90.0) -> bool:
     return False
 
 
+def _write_dcode_config(env: dict[str, str]) -> None:
+    """Point dcode's [async_subagents.*] at this run's local server port.
+
+    dcode reads ~/.deepagents/config.toml; each mission gets its own server
+    instance, so rewrite the url fields before launching the main agent.
+    Other config sections (models/startup/shell) are preserved.
+    """
+    cfg = Path(env.get("HOME", str(Path.home()))) / ".deepagents" / "config.toml"
+    text = cfg.read_text() if cfg.exists() else ""
+    url = f"http://127.0.0.1:{PORT}"
+    descs = {
+        "coder": "Coding agent: implements, refactors, and tests code with its execute/file tools. Can ask the researcher for facts via peer communication.",
+        "researcher": "Research agent: gathers facts, API specs, and design references (web search + curl). Can ask the coder about implementation details.",
+    }
+    for name, desc in descs.items():
+        section = (
+            f"[async_subagents.{name}]\n"
+            f'description = "{desc}"\n'
+            f'graph_id = "{name}"\n'
+            f'url = "{url}"\n'
+        )
+        pattern = rf"^\[async_subagents\.{name}\]\n(?:(?!\[).*\n?)*"
+        if re.search(pattern, text, re.MULTILINE):
+            text = re.sub(pattern, section, text, flags=re.MULTILINE)
+        else:
+            text = text.rstrip() + "\n\n" + section
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(text)
+
+
 def _start_server(env: dict[str, str], log_path: Path) -> subprocess.Popen:
     proc = subprocess.Popen(
-        [str(VENV_BIN / "langgraph"), "dev", "--host", "127.0.0.1",
+        [LANGGRAPH, "dev", "--host", "127.0.0.1",
          "--port", str(PORT), "--no-browser"],
         cwd=ROOT, env=env,
         stdout=log_path.open("w"), stderr=subprocess.STDOUT,
@@ -149,6 +196,7 @@ def _run_mission(task: dict, arm: str, out_dir: Path, timeout: int, max_turns: i
     # Keep the arm's Langfuse sessions distinguishable.
     env["LANGFUSE_SESSION_PREFIX"] = f"{task['id']}_{arm}"
 
+    _write_dcode_config(env)
     server_log = out_dir / "server.log"
     server = _start_server(env, server_log)
     started = time.time()

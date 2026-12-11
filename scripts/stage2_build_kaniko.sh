@@ -28,9 +28,12 @@ CLUSTER_ID=$(load CLUSTER_ID); KC=$(load KUBECONFIG_PATH); POOL_BUILD=$(load POO
 [[ -n "$CLUSTER_ID" && -n "$KC" && -n "$POOL_BUILD" ]] || die "stage3a must run first"
 K(){ kubectl --kubeconfig "$KC" "$@"; }
 
-say "1. source tree committed & pushed (build reads GitHub; wheel built inside)"
+say "1. source tree pushed (build reads GitHub; wheel built inside)"
 cd "$ROOT"
-git add -A ':!artifacts' ':!logs' ':!checklists' ':!trajectories' ':!workspaces' ':!.venv' ':!deploy/*.whl' ':!prompt' ':!.env' 2>/dev/null
+git add .gitignore .env.example __init__.py _protocol.py agents.py benchmark coordinator.py \
+        example.py k8s langgraph.json launch.py observability.py provenance.py pyproject.toml \
+        scripts tests_peer_comm.py trajectory.py worker.py deploy/Dockerfile deploy/langgraph.json \
+        deploy/.gitignore docs 2>/dev/null
 git commit -q -m "build: source context for $TAG" 2>/dev/null || true
 git push -q origin "$BRANCH" || die "git push failed"
 HEAD=$(git rev-parse HEAD)

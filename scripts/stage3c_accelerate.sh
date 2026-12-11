@@ -41,7 +41,17 @@ if [[ -n "$TASK" ]]; then
 fi
 
 say "3. crictl pull image into the data disk (containerd root is on it)"
-CMD="crictl pull --creds \"$ACR_USER:$ACR_PASS\" $REG_VPC/$TARGET_REPO:$TAG && df -h /var/lib/containerd 2>/dev/null; crictl images | grep repo-dcode"
+CMD='set -e
+df -h /var/lib/containerd | tail -1
+crictl pull --creds "'"$ACR_USER:$ACR_PASS"'" '"$REG_VPC/$TARGET_REPO:$TAG"'
+crictl images | grep repo-dcode
+# quiesce so the snapshot is consistent (the RunCommand agent is independent
+# of kubelet/containerd). The run-pool nodes restart these on boot.
+systemctl stop kubelet 2>/dev/null || true
+sleep 3
+systemctl stop containerd 2>/dev/null || true
+sync
+echo PULL_AND_QUIESCE_OK'
 INV=$(aliyun ecs run-command --biz-region-id "$REGION" --type RunShellScript --instance-id "$ECS_ID" \
   --region "$REGION" --command-content "$CMD" --timeout 1800 2>&1)
 INVOKE_ID=$(echo "$INV" | jq -r '.InvokeId // empty')
