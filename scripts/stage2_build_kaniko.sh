@@ -135,15 +135,18 @@ spec:
 EOF
 K apply -f "$ART/kaniko_job.yaml" || die "cannot create kaniko job"
 
-say "4. wait for build (log tail on failure)"
+say "4. wait for build (job-level status; log tail on failure)"
 ST=""
-for i in $(seq 1 240); do
-  ST=$(K -n dcode get pod -l job-name="dcode-kaniko-$TAG" -o jsonpath='{.items[0].status.phase}' 2>/dev/null)
-  case "$ST" in Succeeded|Failed) break ;; esac
+for i in $(seq 1 320); do
+  ST=$(K -n dcode get job "dcode-kaniko-$TAG" -o jsonpath='{.status.succeeded}' 2>/dev/null)
+  FA=$(K -n dcode get job "dcode-kaniko-$TAG" -o jsonpath='{.status.failed}' 2>/dev/null)
+  BL=$(K -n dcode get job "dcode-kaniko-$TAG" -o jsonpath='{.spec.backoffLimit}' 2>/dev/null)
+  [[ "$ST" == "1" ]] && { ST=Succeeded; break; }
+  if [[ -n "$FA" && "$FA" -gt "${BL:-1}" ]]; then ST=Failed; break; fi
   sleep 15
 done
 K -n dcode logs job/"dcode-kaniko-$TAG" --all-containers --tail=200 > "$ART/kaniko_log.txt" 2>&1
-[[ "$ST" == "Succeeded" ]] || { tail -40 "$ART/kaniko_log.txt"; die "kaniko build $ST"; }
+[[ "$ST" == "Succeeded" ]] || { tail -40 "$ART/kaniko_log.txt"; die "kaniko build ${ST:-timeout}"; }
 
 say "5. verify tag in ACR"
 DIGEST=""
