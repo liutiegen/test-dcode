@@ -39,19 +39,24 @@ git push -q origin "$BRANCH" || die "git push failed"
 HEAD=$(git rev-parse HEAD)
 [[ "$(git ls-remote "https://github.com/$GITHUB_REPO" "refs/heads/$BRANCH" | cut -f1)" == "$HEAD" ]] || die "remote HEAD mismatch"
 
-say "2. scale build pool to 1"
-OUT=$(aliyun cs scale-cluster-node-pool --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" --count 1 --region "$REGION" 2>&1)
-TASK=$(echo "$OUT" | jq -r '.task_id // empty')
-[[ -n "$TASK" ]] || die "scale failed: $(echo "$OUT" | head -c 300)"
-bash "$ROOT/scripts/lib/WaitTask.sh" \
-  --repeat-command "aliyun cs describe-task-info --task-id $TASK --region $REGION" \
-  --condition '"state": *"fail"|"state": *"success"' --poll-interval 20 --max-time 1800 \
-  > "$ART/scale_build_task.json" 2>&1 || die "scale task failed"
-grep -q '"state": *"success"' "$ART/scale_build_task.json" || die "scale not success"
+say "2. build pool at 1 node (scale only if currently 0)"
+CUR=$(aliyun cs describe-cluster-node-pool-detail --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" \
+      --region "$REGION" 2>/dev/null | jq -r '.status.total_nodes // 0')
+if [[ "$CUR" == "0" ]]; then
+  OUT=$(aliyun cs scale-cluster-node-pool --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL_BUILD" --count 1 --region "$REGION" 2>&1)
+  TASK=$(echo "$OUT" | jq -r '.task_id // empty')
+  [[ -n "$TASK" ]] || die "scale failed: $(echo "$OUT" | head -c 300)"
+  bash "$ROOT/scripts/lib/WaitTask.sh" \
+    --repeat-command "aliyun cs describe-task-info --task-id $TASK --region $REGION" \
+    --condition '"state": *"fail"|"state": *"success"' --poll-interval 20 --max-time 1800 \
+    > "$ART/scale_build_task.json" 2>&1 || die "scale task failed"
+  grep -q '"state": *"success"' "$ART/scale_build_task.json" || die "scale not success"
+fi
+NODE=""
 for i in $(seq 1 40); do
   NODE=$(K get nodes -l alibabacloud.com/nodepool-id="$POOL_BUILD" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
   [[ -n "$NODE" ]] && K get node "$NODE" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' | grep -q True && break
-  sleep 15
+  NODE=""; sleep 15
 done
 [[ -n "$NODE" ]] || die "no ready build node"
 save BUILD_NODE "$NODE"; echo "  node $NODE"
