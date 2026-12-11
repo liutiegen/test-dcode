@@ -1,0 +1,43 @@
+# OSS output volume (strategy: stage1 pv.yaml config).
+# authType rrsa requires the cluster RRSA + role; this deployment uses AK-based
+# ossfs (secret dcode/oss-ak) which works on any ACK cluster — see deviations D5.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-dcode-output
+  labels:
+    alicloud-pvname: pv-dcode-output
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  csi:
+    driver: ossplugin.csi.alibabacloud.com
+    volumeHandle: pv-dcode-output
+    nodePublishSecretRef:
+      name: oss-ak
+      namespace: dcode
+    volumeAttributes:
+      fuseType: ossfs2
+      bucket: bucket-dcode
+      region: cn-shanghai
+      path: /
+      # cluster lives in cn-shanghai -> internal endpoint
+      url: "https://oss-cn-shanghai-internal.aliyuncs.com"
+      otherOpts: "-o close_to_open=false"
+      sigVersion: "v4"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-dcode-output
+  namespace: dcode
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
+  selector:
+    matchLabels:
+      alicloud-pvname: pv-dcode-output

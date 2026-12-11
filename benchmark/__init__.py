@@ -1,0 +1,1 @@
+"""Benchmark for the fine-grained peer-communication multi-agent system."""

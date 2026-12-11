@@ -1,0 +1,39 @@
+[project]
+name = "deepagents-peer-comm"
+version = "0.1.0"
+description = "Peer-to-peer communication for deepagents async subagents, routed by the parent, with trajectory logging"
+requires-python = ">=3.11"
+dependencies = [
+    "deepagents>=0.7.46",
+    "langchain>=1.5.2",
+    "langgraph>=1.2.25",
+    "langgraph-sdk>=0.4.14",
+    "langgraph-cli[inmem]>=0.5.0",
+    "langchain-openai>=1.8.8",
+    "langsmith>=0.4.0",
+    "langfuse>=3.0.0",
+    "langchain-tavily>=0.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Flat layout: the repo root IS the package `deepagents_peer_comm`.
+# The wheel re-roots the listed modules under deepagents_peer_comm/.
+[tool.hatch.build.targets.wheel]
+only-include = [
+    "__init__.py",
+    "_protocol.py",
+    "agents.py",
+    "coordinator.py",
+    "observability.py",
+    "provenance.py",
+    "trajectory.py",
+    "worker.py",
+]
+
+[tool.hatch.build.targets.wheel.sources]
+"" = "deepagents_peer_comm"
+
+

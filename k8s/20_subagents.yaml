@@ -1,0 +1,52 @@
+# Subagent server: coder + researcher graphs (langgraph dev, in-mem runtime).
+# Image tag is substituted by scripts/stage3b_run.sh (__IMAGE_TAG__).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dcode-subagents
+  namespace: dcode
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: dcode-subagents}
+  template:
+    metadata:
+      labels: {app: dcode-subagents}
+    spec:
+      imagePullSecrets: [{name: acr-cred}]
+      nodeSelector: {dcode-role: run}
+      containers:
+        - name: subagents
+          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-dcode:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 2024}]
+          envFrom: [{secretRef: {name: dcode-env}}]
+          env:
+            - {name: TRAJECTORY_DIR, value: /data/out/trajectories}
+            - {name: PEER_WORKSPACE_ROOT, value: /data/workspaces}
+            - {name: PEER_SUBAGENT_SERVER_URL, value: "http://127.0.0.1:2024"}
+          volumeMounts:
+            - {name: out, mountPath: /data/out}
+            - {name: work, mountPath: /data/workspaces}
+          readinessProbe:
+            httpGet: {path: /ok, port: 2024}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "4", memory: 8Gi}
+      volumes:
+        - name: out
+          persistentVolumeClaim: {claimName: pvc-dcode-output}
+        - name: work
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dcode-subagents
+  namespace: dcode
+spec:
+  selector: {app: dcode-subagents}
+  ports:
+    - {port: 2024, targetPort: 2024}
