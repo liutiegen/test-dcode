@@ -173,7 +173,11 @@ class TracingMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                 handlers.append(handler)
             new["callbacks"] = handlers
             session = identity["parent_thread_id"] if self._session_scope == "parent" else identity["task_id"]
-            metadata.setdefault("langfuse_session_id", session or identity["task_id"])
+            session = session or identity["task_id"]
+            prefix = os.environ.get("LANGFUSE_SESSION_PREFIX")
+            if prefix:
+                session = f"{prefix}_{session}"
+            metadata.setdefault("langfuse_session_id", session)
             metadata.setdefault("langfuse_tags", [identity["agent"], "peer-comm"])
             metadata.setdefault("langfuse_metadata", {k: v for k, v in identity.items() if v})
         return new  # type: ignore[return-value]

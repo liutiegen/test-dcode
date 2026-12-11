@@ -1,0 +1,7 @@
+{
+  "dependencies": ["deepagents-peer-comm"],
+  "graphs": {
+    "coder": "deepagents_peer_comm.agents:coder",
+    "researcher": "deepagents_peer_comm.agents:researcher"
+  }
+}
