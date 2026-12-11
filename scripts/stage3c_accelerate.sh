@@ -50,8 +50,9 @@ else
 fi
 
 say "3. crictl pull image into the data disk (containerd root is on it)"
-if grep -q PULL_AND_QUIESCE_OK "$ART/crictl_pull_result.json" 2>/dev/null && [[ -n "$(load SNAPSHOT_ID)" ]]; then
-  echo "  already pulled + quiesced (resume)"
+PULLED_TAG=$(jq -r '.Invocation.InvocationResults.InvocationResult[0].Output // ""' "$ART/crictl_pull_result.json" 2>/dev/null | grep -o 'repo-dcode   [a-z0-9-]*' | awk '{print $2}' | head -1)
+if grep -q PULL_AND_QUIESCE_OK "$ART/crictl_pull_result.json" 2>/dev/null && [[ "$PULLED_TAG" == "$TAG" ]]; then
+  echo "  already pulled + quiesced for $TAG (resume)"
 else
 CMD='set -e
 df -h /var/lib/containerd | tail -1
@@ -86,7 +87,12 @@ DISK_ID=$(aliyun ecs describe-disks --biz-region-id "$REGION" --instance-id "$EC
           | jq -r '.Disks.Disk[]?|select(.Type=="data")|.DiskId' | head -1)
 [[ -n "$DISK_ID" ]] || die "no data disk on $ECS_ID"
 SNAP=$(load SNAPSHOT_ID)
-if [[ -z "$SNAP" ]]; then
+SNAP_NAME=$(aliyun ecs describe-snapshots --biz-region-id "$REGION" --snapshot-ids "[\"$SNAP\"]" --region "$REGION" 2>/dev/null | jq -r '.Snapshots.Snapshot[0].SnapshotName // empty')
+if [[ -z "$SNAP" || "$SNAP_NAME" != "dcode-image-$TAG" ]]; then
+  # old snapshot (different tag) is obsolete — drop it, snapshot this disk
+  if [[ -n "$SNAP" && "$SNAP_NAME" == dcode-image-* ]]; then
+    aliyun ecs delete-snapshot --snapshot-id "$SNAP" --biz-force true --region "$REGION" >/dev/null 2>&1 || true
+  fi
   SNAP=$(aliyun ecs create-snapshot --disk-id "$DISK_ID" --snapshot-name "dcode-image-$TAG" \
          --description "dcode target image $TAG" --instant-access true --region "$REGION" 2>&1 | jq -r '.SnapshotId // empty')
   [[ -n "$SNAP" ]] || die "create-snapshot failed"

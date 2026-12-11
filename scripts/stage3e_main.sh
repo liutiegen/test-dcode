@@ -139,7 +139,9 @@ tail -5 "$ART/smoke_dcode.log"
 [[ $SMOKE_RC -eq 0 ]] || die "smoke mission rc=$SMOKE_RC (artifacts/smoke_dcode.log)"
 grep -q "SMOKE MISSION COMPLETE" "$ART/smoke_dcode.log" || die "smoke mission did not complete"
 
-say "3. benchmark (both arms, all tasks)"
+say "3. benchmark (both arms, all tasks; runner restarts its own server per arm)"
+# the k8s subagent server holds port 2024 only inside its own pod netns; the
+# runner (hostNetwork) starts a local server per arm on 127.0.0.1:2024.
 KEX 'cd /app && python -m benchmark.runner --arms peer,baseline --tasks all --timeout 1500 --max-turns 200 --out /data/out/runs/'"$STAMP"'/benchmark_results.json --results-dir /data/out/runs/'"$STAMP"'/benchmark_runs' \
   > "$ART/benchmark_run.log" 2>&1
 BENCH_RC=$?

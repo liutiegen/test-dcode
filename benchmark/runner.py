@@ -108,6 +108,20 @@ def _write_dcode_config(env: dict[str, str]) -> None:
     cfg = Path(env.get("HOME", str(Path.home()))) / ".deepagents" / "config.toml"
     text = cfg.read_text() if cfg.exists() else ""
     url = f"http://127.0.0.1:{PORT}"
+    if not os.access(cfg, os.W_OK):
+        # e.g. configMap-mounted config.toml (read-only): copy the profile to
+        # a writable LOCAL path. Must not be on ossfs — sqlite state files
+        # need real POSIX semantics (an ossfs profile makes dcode 500).
+        writable = Path("/root/bench_dcode_home")
+        (writable / ".deepagents").mkdir(parents=True, exist_ok=True)
+        src_dir = cfg.parent
+        if src_dir.exists():
+            for item in src_dir.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, writable / ".deepagents" / item.name)
+        cfg = writable / ".deepagents" / "config.toml"
+        env["HOME"] = str(writable)
+        env["DEEPAGENTS_HOME"] = str(writable / ".deepagents")
     descs = {
         "coder": "Coding agent: implements, refactors, and tests code with its execute/file tools. Can ask the researcher for facts via peer communication.",
         "researcher": "Research agent: gathers facts, API specs, and design references (web search + curl). Can ask the coder about implementation details.",
@@ -277,6 +291,20 @@ def _final_answer(out_dir: Path, agent: str) -> str:
     return "\n".join(texts)
 
 
+def _locate(ws: Path, rel: str) -> Path:
+    """Find a workspace file, tolerating virtual-mode re-rooting.
+
+    Workers occasionally pass the host absolute workspace path to a virtual
+    file tool, which nests it under the workspace root. Accept the file at
+    its canonical location first, else the unique nested copy.
+    """
+    direct = ws / rel
+    if direct.exists():
+        return direct
+    matches = sorted(ws.rglob(Path(rel).name))
+    return matches[0] if len(matches) == 1 else direct
+
+
 def _run_checks(task: dict, out_dir: Path) -> list[dict]:
     results = []
     ws_root = out_dir / "workspaces"
@@ -286,7 +314,7 @@ def _run_checks(task: dict, out_dir: Path) -> list[dict]:
         ok, detail = False, ""
         try:
             if check["kind"] == "file_contains":
-                p = ws / check["path"]
+                p = _locate(ws, check["path"])
                 ok = p.exists() and check["needle"] in p.read_text(errors="replace")
                 detail = f"{p} exists={p.exists()}"
             elif check["kind"] == "answer_contains":

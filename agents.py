@@ -69,9 +69,18 @@ WORKSPACE_ROOT = os.environ.get("PEER_WORKSPACE_ROOT", "./workspaces")
 _WORKSPACE_PROMPT = """## Workspace & shell
 
 Your `execute` tool runs real shell commands with the working directory set
-to your private workspace ({workspace}). All your file tools are rooted in
-the same workspace. Rules to avoid conflicts with sibling agents:
-- Do ALL your work inside your own workspace; use relative paths.
+to your private workspace. All your file tools are rooted in the same
+workspace, in VIRTUAL mode: a path like `/rate_limiter.py` or `rate_limiter.py`
+means a file at the TOP of your workspace.
+
+CRITICAL path rule: in file tools (write_file / read_file / edit_file / ls)
+ALWAYS use short relative paths (`rate_limiter.py`, `subdir/x.py`). NEVER pass
+a host absolute path (starting with the workspace's real directory) to a file
+tool — it would be re-rooted and create a nested duplicate directory. The real
+workspace directory shown by `execute` (pwd) is ONLY for shell commands.
+
+Rules to avoid conflicts with sibling agents:
+- Do ALL your work inside your own workspace.
 - Never read, write, or run commands against a sibling's workspace or any
   shared host path unless the coordinator explicitly instructed it.
 - If you need something a sibling produced, ask via `request_peer_comm`
@@ -111,7 +120,7 @@ def _peer_comm_enabled() -> bool:
 def _worker(system_prompt: str, label: str, tools=None):
     model = _model()
     backend = _backend(label)
-    workspace_prompt = _WORKSPACE_PROMPT.format(workspace=backend.cwd)
+    workspace_prompt = _WORKSPACE_PROMPT
     peer_middleware = (
         [PeerCommWorkerMiddleware(agent_name=label)] if _peer_comm_enabled() else []
     )

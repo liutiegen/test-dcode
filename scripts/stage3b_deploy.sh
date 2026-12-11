@@ -153,7 +153,25 @@ grep -q LANGFUSE_UP "$ART/langfuse_install.log" || { tail -30 "$ART/langfuse_ins
 echo "  langfuse healthy at http://$RUN_IP:3000"
 
 say "4. subagent deployment"
-sed "s|__IMAGE_TAG__|$TAG|" "$ROOT/k8s/20_subagents.yaml" > "$ART/subagents.yaml"
+# selector-less Service so terway pods reach langfuse on the node (kube-proxy path)
+cat <<EOF | K apply -f - >/dev/null
+apiVersion: v1
+kind: Service
+metadata: {name: langfuse-node, namespace: dcode}
+spec:
+  ports: [{port: 3000, targetPort: 3000, protocol: TCP}]
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: langfuse-node-1
+  namespace: dcode
+  labels: {kubernetes.io/service-name: langfuse-node}
+addressType: IPv4
+ports: [{port: 3000}]
+endpoints: [{addresses: ["$RUN_IP"]}]
+EOF
+sed -e "s|__IMAGE_TAG__|$TAG|" "$ROOT/k8s/20_subagents.yaml" > "$ART/subagents.yaml"
 K apply -f "$ART/subagents.yaml" >/dev/null || die deploy
 for i in $(seq 1 60); do
   READY=$(K -n dcode get deploy dcode-subagents -o jsonpath='{.status.readyReplicas}' 2>/dev/null)

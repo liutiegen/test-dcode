@@ -19,6 +19,29 @@ CPU_JSON=$(load CPU_TYPES_STOCKED | jq -Rc 'split(",")')
 say "1. run pool from snapshot $SNAP (0 nodes)"
 POOL=$(aliyun cs describe-cluster-node-pools --cluster-id "$CLUSTER_ID" --region "$REGION" 2>/dev/null \
        | jq -r '.nodepools[]?|select(.nodepool_info.name=="dcode-run-np")|.nodepool_info.nodepool_id' | head -1)
+if [[ -n "$POOL" ]]; then
+  # existing pool must use THIS snapshot; otherwise recreate it
+  OLD_SNAP=$(aliyun cs describe-cluster-node-pool-detail --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL" \
+             --region "$REGION" 2>/dev/null | jq -r '.scaling_group.data_disks[0].snapshot_id // empty')
+  if [[ "$OLD_SNAP" != "$SNAP" ]]; then
+    echo "  pool $POOL uses old snapshot $OLD_SNAP — recreating"
+    CUR=$(aliyun cs describe-cluster-node-pool-detail --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL" \
+          --region "$REGION" 2>/dev/null | jq -r '.status.total_nodes // 0')
+    if [[ "$CUR" -gt 0 ]]; then
+      aliyun cs scale-cluster-node-pool --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL" \
+        --count "-$CUR" --region "$REGION" >/dev/null 2>&1 || true
+      sleep 30
+    fi
+    OUT=$(aliyun cs delete-cluster-nodepool --cluster-id "$CLUSTER_ID" --nodepool-id "$POOL" --biz-force true --region "$REGION" 2>&1)
+    TASK=$(echo "$OUT" | jq -r '.task_id // empty')
+    if [[ -n "$TASK" ]]; then
+      bash "$ROOT/scripts/lib/WaitTask.sh" \
+        --repeat-command "aliyun cs describe-task-info --task-id $TASK --region $REGION" \
+        --condition '"state": *"fail"|"state": *"success"' --poll-interval 15 --max-time 1200 >/dev/null 2>&1 || true
+    fi
+    POOL=""
+  fi
+fi
 if [[ -z "$POOL" ]]; then
   OUT=$(aliyun cs create-cluster-node-pool \
     --cluster-id "$CLUSTER_ID" \

@@ -25,6 +25,11 @@ spec:
             - {name: TRAJECTORY_DIR, value: /data/out/trajectories}
             - {name: PEER_WORKSPACE_ROOT, value: /data/workspaces}
             - {name: PEER_SUBAGENT_SERVER_URL, value: "http://127.0.0.1:2024"}
+            # langfuse runs in compose on the run NODE (host network). terway
+            # pods cannot reach the node's own IP directly, so a selector-less
+            # Service (langfuse-node -> node IP endpoint, created by stage3b)
+            # routes through kube-proxy instead.
+            - {name: LANGFUSE_HOST, value: "http://langfuse-node:3000"}
           volumeMounts:
             - {name: out, mountPath: /data/out}
             - {name: work, mountPath: /data/workspaces}
