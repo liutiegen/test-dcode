@@ -21,9 +21,10 @@ RUN sed -i 's|http://archive.ubuntu.com|http://mirrors.aliyun.com|g; s|http://se
 
 # Standalone CPython 3.14.9 (same interpreter build as the local main-agent
 # runtime), staged in the project's OSS bucket; fetched over the internal
-# endpoint. Relocatable: venv symlinks resolve wherever the tree is mounted.
-RUN curl -fsSL -o /tmp/py314.tar.gz \
-      "https://bucket-dcode.oss-cn-shanghai-internal.aliyuncs.com/inputs/cpython-3.14.9-x86_64-linux.tar.gz" \
+# endpoint with a presigned URL injected by the build script (the bucket
+# blocks public ACLs). Relocatable: venv symlinks resolve anywhere mounted.
+ARG PY314_URL
+RUN curl -fsSL -o /tmp/py314.tar.gz "$PY314_URL" \
     && mkdir -p /opt/py314 \
     && tar xzf /tmp/py314.tar.gz -C /opt/py314 --strip-components=1 \
     && rm /tmp/py314.tar.gz \

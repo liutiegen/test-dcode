@@ -71,6 +71,12 @@ GH_TOKEN=$(gh auth token)
 K -n dcode create secret generic gh-cred --from-literal=token="$GH_TOKEN" \
   --dry-run=client -o yaml | K apply -f - >/dev/null
 
+# Presigned internal-endpoint URL for the staged CPython tarball (bucket
+# blocks public ACLs; signature covers host+path so it works from the VPC).
+PY314_URL=$(ossutil sign oss://bucket-dcode/inputs/cpython-3.14.9-x86_64-linux.tar.gz \
+  --timeout 86400 --region "$REGION" --endpoint oss-cn-shanghai-internal.aliyuncs.com 2>/dev/null | head -1)
+[[ "$PY314_URL" == http* ]] || die "cannot presign py314 tarball URL"
+
 # kaniko executor image pulled from the DaoCloud gcr mirror (the account's
 # artifact-subscription rules only reach docker.m.daocloud.io/nvcr.io and
 # cannot mirror gcr.io; the mirror is directly pullable from the node).
@@ -113,6 +119,7 @@ spec:
             - --context=dir:///workspace/context
             - --dockerfile=$DOCKERFILE
             - --destination=$REG_VPC/$TARGET_REPO:$TAG
+            - --build-arg=PY314_URL=$PY314_URL
             - --cache=false
             - --verbosity=info
           volumeMounts:
