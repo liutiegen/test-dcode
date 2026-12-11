@@ -118,13 +118,22 @@ fi
 for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
 docker compose version >/dev/null 2>&1 || {
   mkdir -p /usr/local/lib/docker/cli-plugins
-  curl -fsSL "https://ghproxy.cn/https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64" \
+  curl -fsSL "https://files.m.daocloud.io/github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64" \
     -o /usr/local/lib/docker/cli-plugins/docker-compose \
     || curl -fsSL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64" \
     -o /usr/local/lib/docker/cli-plugins/docker-compose
   chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 }
-docker compose up -d --pull always
+# pull each image with retries — the proxy intermittently 500s under parallel load
+for img in $(docker compose config --images); do
+  ok=0
+  for try in 1 2 3 4 5; do
+    docker pull "$img" && { ok=1; break; }
+    echo "retry $try for $img"; sleep 15
+  done
+  [ "$ok" = 1 ] || { echo "PULL_FAILED $img"; exit 1; }
+done
+docker compose up -d --no-build
 for i in $(seq 1 90); do
   curl -fsS http://127.0.0.1:3000/api/public/health >/dev/null 2>&1 && { echo LANGFUSE_UP; exit 0; }
   sleep 10

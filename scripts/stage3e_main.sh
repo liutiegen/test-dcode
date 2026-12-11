@@ -99,7 +99,8 @@ spec:
       volumeMounts:
         - {name: out, mountPath: /data/out}
         - {name: work, mountPath: /data/workspaces}
-        - {name: dcode-config, mountPath: /root/.deepagents}
+        - {name: dcode-home, mountPath: /root/.deepagents}
+        - {name: dcode-config, mountPath: /root/.deepagents/config.toml, subPath: config.toml}
       resources:
         requests: {cpu: "1", memory: 2Gi}
         limits: {cpu: "3", memory: 6Gi}
@@ -107,6 +108,8 @@ spec:
     - name: out
       persistentVolumeClaim: {claimName: pvc-dcode-output}
     - name: work
+      emptyDir: {}
+    - name: dcode-home
       emptyDir: {}
     - name: dcode-config
       configMap: {name: dcode-config}

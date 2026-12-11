@@ -25,7 +25,7 @@ if [[ -z "$POOL" ]]; then
     --nodepool-info "{\"name\":\"dcode-run-np\",\"type\":\"ess\",\"resource_group_id\":\"$RG\"}" \
     --auto-scaling '{"enable":false}' \
     --management '{"enable":false}' \
-    --scaling-group "{\"key_pair\":\"$KEYPAIR\",\"vswitch_ids\":[\"$VSW_NODE\"],\"instance_types\":$CPU_JSON,\"instance_charge_type\":\"PostPaid\",\"image_id\":\"aliyun_4_x64_20G_container_optimized_alibase_20261103.vhd\",\"image_type\":\"AliyunLinux4ContainerOptimized\",\"system_disk_category\":\"cloud_essd\",\"system_disk_performance_level\":\"PL0\",\"data_disks\":[{\"category\":\"cloud_essd\",\"encrypted\":\"false\",\"performance_level\":\"PL0\",\"snapshot_id\":\"$SNAP\"}],\"system_disk_size\":80,\"desired_size\":0,\"internet_charge_type\":\"PayByTraffic\",\"internet_max_bandwidth_out\":100}" \
+    --scaling-group "{\"key_pair\":\"$KEYPAIR\",\"vswitch_ids\":[\"$VSW_NODE\"],\"instance_types\":$CPU_JSON,\"instance_charge_type\":\"PostPaid\",\"image_id\":\"aliyun_4_x64_20G_container_optimized_alibase_20261103.vhd\",\"image_type\":\"AliyunLinux4ContainerOptimized\",\"system_disk_category\":\"cloud_essd\",\"system_disk_performance_level\":\"PL0\",\"data_disks\":[{\"category\":\"cloud_essd\",\"encrypted\":\"false\",\"performance_level\":\"PL0\",\"size\":120,\"snapshot_id\":\"$SNAP\"}],\"system_disk_size\":80,\"desired_size\":0,\"internet_charge_type\":\"PayByTraffic\",\"internet_max_bandwidth_out\":100}" \
     --node-config '{"node_os_config":{}}' \
     --kubernetes-config '{"runtime":"containerd","runtime_version":"2.3.4","unschedulable":false}' \
     --tee-config '{"tee_enable":false}' \

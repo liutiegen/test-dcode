@@ -34,6 +34,9 @@ RUN curl -fsSL -o /tmp/py314.tar.gz "$PY314_URL" \
 
 # langgraph-api-core-bin (in-mem dev core) is missing from the tsinghua mirror;
 # aliyun carries it. Primary index: aliyun, fallback: tsinghua.
+# The venv314 pins mirror the locally validated stack exactly: langchain 1.6 /
+# quickjs 0.4.1 break deepagents-code 0.2.19's CostAwareCodeInterpreterMiddleware
+# (`deferred` kwarg), so the main-agent stack is frozen to the tested versions.
 RUN /opt/venv312/bin/python -m pip install --no-cache-dir \
       --index-url https://mirrors.aliyun.com/pypi/simple/ \
       --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple/ \
@@ -42,7 +45,13 @@ RUN /opt/venv312/bin/python -m pip install --no-cache-dir \
     && /opt/venv314/bin/python -m pip install --no-cache-dir \
       --index-url https://mirrors.aliyun.com/pypi/simple/ \
       --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple/ \
-      "deepagents-code==0.2.19" "langfuse>=3.0.0" "hatchling"
+      "deepagents-code==0.2.19" "langfuse>=3.0.0" "hatchling" \
+    && /opt/venv314/bin/python -m pip install --no-cache-dir \
+      --index-url https://mirrors.aliyun.com/pypi/simple/ \
+      --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple/ \
+      "langchain==1.5.2" "langchain-core==1.9.2" "langgraph==1.2.25" \
+      "langchain-quickjs==0.4.0" "langgraph-sdk==0.4.14" \
+      "langgraph-checkpoint-sqlite==3.1.3"
 
 # Whole repo is the build context (GitHub tarball = exactly the tree the
 # specified ACR-build path would clone). Build the project wheel from source
@@ -58,6 +67,13 @@ RUN cd /app/src \
        --index-url https://mirrors.aliyun.com/pypi/simple/ \
        --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple/ \
        /app/deepagents_peer_comm-0.1.0-py3-none-any.whl \
+    && /opt/venv312/bin/python -m pip install --no-cache-dir \
+      --index-url https://mirrors.aliyun.com/pypi/simple/ \
+      --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple/ \
+      "deepagents==0.7.46" "langchain==1.5.2" "langchain-core==1.9.2" \
+      "langgraph==1.2.25" "langchain-quickjs==0.4.0" "langgraph-sdk==0.4.14" \
+      "langgraph-checkpoint-sqlite==3.1.3" "langgraph-cli==0.5.0" \
+      "langgraph-api==0.19.3" "langgraph-api-core-bin==0.19.3" \
     && OPENAI_API_KEY=build-check /opt/venv312/bin/python -c "import deepagents_peer_comm.agents, langfuse; print('server imports ok')" \
     && /opt/venv314/bin/python -c "import deepagents_code, deepagents_peer_comm; print('main imports ok')" \
     && rm -rf /app/src
