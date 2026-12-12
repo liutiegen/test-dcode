@@ -86,7 +86,16 @@ for V in $(load CREATED_VSW) $(load VSW_NODE) $(load VSW_POD); do
   aliyun vpc describe-vswitch-attributes --biz-region-id "$REGION" --vswitch-id "$V" --region "$REGION" >/dev/null 2>&1 || continue
   NAME=$(aliyun vpc describe-vswitch-attributes --biz-region-id "$REGION" --vswitch-id "$V" --region "$REGION" 2>/dev/null | jq -r '.VSwitchName')
   [[ "$NAME" == dcode-* ]] || { warn "skip $V (name $NAME not dcode-*)"; continue; }
-  for i in 1 2 3 4 5 6; do
+  # dependencies: leftover ENIs, then this vSwitch's SNAT entries on shared NATs
+  for E in $(aliyun ecs describe-network-interfaces --biz-region-id "$REGION" --region "$REGION" --vswitch-id "$V" --page-size 50 2>/dev/null | jq -r '.NetworkInterfaceSets.NetworkInterfaceSet[]?.NetworkInterfaceId'); do
+    aliyun ecs delete-network-interface --biz-region-id "$REGION" --region "$REGION" --network-interface-id "$E" >/dev/null 2>&1 || true
+  done
+  for G in $(aliyun vpc describe-nat-gateways --biz-region-id "$REGION" --region "$REGION" --vpc-id "$(load VPC_ID)" 2>/dev/null | jq -r '.NatGateways.NatGateway[]?.NatGatewayId'); do
+    for T in $(aliyun vpc describe-snat-table-entries --biz-region-id "$REGION" --region "$REGION" --nat-gateway-id "$G" --page-size 50 2>/dev/null | jq -r --arg v "$V" '.SnatTableEntries.SnatTableEntry[]?|select(.SourceVSwitchId==$v)|.SnatTableId+":"+ .SnatEntryId'); do
+      aliyun vpc delete-snat-entry --biz-region-id "$REGION" --region "$REGION" --snat-table-id "${T%%:*}" --snat-entry-id "${T##*:}" >/dev/null 2>&1 || true
+    done
+  done
+  for i in 1 2 3 4 5 6 7 8 9 10; do
     aliyun vpc delete-vswitch --biz-region-id "$REGION" --vswitch-id "$V" --region "$REGION" >/dev/null 2>&1 && { echo "  deleted $V"; break; }
     sleep 30
   done
