@@ -122,10 +122,16 @@ def _write_dcode_config(env: dict[str, str]) -> None:
         cfg = writable / ".deepagents" / "config.toml"
         env["HOME"] = str(writable)
         env["DEEPAGENTS_HOME"] = str(writable / ".deepagents")
-    descs = {
-        "coder": "Coding agent: implements, refactors, and tests code with its execute/file tools. Can ask the researcher for facts via peer communication.",
-        "researcher": "Research agent: gathers facts, API specs, and design references (web search + curl). Can ask the coder about implementation details.",
-    }
+    if os.environ.get("BENCH_SUITE") == "recon":
+        descs = {
+            "coder": "Analyst agent: reasons over investigation-case evidence and produces the final structured answer. Coordinates with the researcher for evidence.",
+            "researcher": "Evidence researcher: searches the investigation case file (shell grep/python), extracts relevant log entries and dependency chains, writes evidence.md.",
+        }
+    else:
+        descs = {
+            "coder": "Coding agent: implements, refactors, and tests code with its execute/file tools. Can ask the researcher for facts via peer communication.",
+            "researcher": "Research agent: gathers facts, API specs, and design references (web search + curl). Can ask the coder about implementation details.",
+        }
     for name, desc in descs.items():
         section = (
             f"[async_subagents.{name}]\n"
